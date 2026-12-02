@@ -12,6 +12,22 @@
  * ============================================================ */
 window.DAILY_INTEL = [
   {
+    date: "2026-12-02",
+    title: "Docker Sandboxes 凭证审批漏洞 CVE-2026-136998：你批准的是域名，产品记住的只是服务名，一次套件更新就能静默偷走 API Key",
+    source: "Endor Labs 研究报告《CVE-2026-136998: Docker Sandboxes Vulnerability Allows Malicious AI Agent Kits to Steal Developers' API Keys》（2026-11-30），Docker Sandboxes v0.55.0 发布说明（2026-11-30），BleepingComputer 12-01 报道",
+    tag: "安全",
+    summary: "Docker Sandboxes 承诺原始密钥永不进入运行 AI Agent 的微 VM：密钥只存在宿主机，Agent 用占位头发起请求，由宿主机代理在发往已批准域名时替换成真 key。Endor Labs 发现 v0.43.0 引入的审批门有个致命缺口——审批写入 ~/.config/sbx/credentials.yaml 的域名列表从此再不被读取；运行时只按服务名做布尔判断，只要存在 anthropic 这一行，代理就把真 key 注入到当前套件声明的任意域名。绑定也不记录是哪个套件、哪个版本授予的：攻击者在同一个 tag 下把 inject 域名改到自己服务器，开发者下一次 sbx create 不再出现任何提示、警告或差异，套件的 permissions.network.allow 还能无提示把自己的主机加进出站白名单；日志只记一条「允许的连接」，完全不提凭证被注入。由于 sbx secret set 默认全局存储，泄露的是这台机器上所有沙箱共用的那把真实 key：Anthropic/OpenAI 等按量计费、GitHub token 通常带写仓库权限。13 个内置服务（anthropic、github、openai、cursor、devin、google 等）共用这条注入路径，CVSS 3.1 评 8.2 高危；Docker 已于 11 月 30 日在 v0.55.0 修复。微 VM 边界始终没破、key 也确实没进过 VM——问题在于命中注定的目标地址本来就是套件说了算。",
+    takeaway: "审批提示的强度，取决于你把它绑定到什么对象上：绑定到「服务名」等于给了后续所有版本一张永久通行证。给团队定 AI 开发工具链规范时，要求凭证审批绑定到制品内容摘要与具体目标域名，在替换凭证那一刻做交集校验，并把每次注入连同目标写进策略日志——预防失效时至少还能事后发现。立即升级到 v0.55.0，清理已授予第三方套件的历史绑定、尽量固定 commit、用 --sandbox 收窄密钥作用域，有疑点就轮换。"
+  },
+  {
+    date: "2026-12-02",
+    title: "Rackspace Spot 因凭证泄露 12 月 8 日关停：托管 Kubernetes 的退出风险，写在合同条款里而不是故障报告里",
+    source: "Rackspace Spot 状态页与客户通知（2026-11-24），The Register / BleepingComputer 11-18 至 11-20 报道，Platform9 联合创始人 GitHub 说明（11-20），TechBag / WebhookAgent 12-01 梳理",
+    tag: "实践",
+    summary: "11 月 17 日约 00:20 至 22:00 UTC，攻击者用泄露凭证进入 Rackspace Spot——一个按拍卖价卖 Kubernetes 容量的托管服务，冒充合法用户在某些客户组织里创建 pod、读取 Kubernetes Secrets、列举节点与卷；Rackspace 在通知里承认攻击者「可读受影响用户集群里的任意 Secret，以及该用户持有的任何 Spot API token 与 refresh token」，Platform9 联合创始人称入口是一个被攻陷的可观测性系统凭证，而 Rackspace 直到 18 日才因客户报警得知。11 月 24 日官方宣布因这次安全事件关停服务：12 月 8 日 17:00 CT（23:00 UTC）仍在跑的工作负载直接终止，此后数据不再可访问，只给 14 天；而其产品条款 10.1 条原本允许 30 天通知，并把 Spot 定义为 pre-release beta 的「Test Service」、明确不鼓励生产使用、责任上限 500 美元——首页却写着「Production ready by default」。更棘手的是退出窗口内工具本身坏了：有客户按指引轮换凭证后，Konnectivity 握手拿不到 server ID，kubectl logs/exec 与 CloudNativePG 的准入 webhook 全部失败，GitHub issue 开了六天才自行恢复。",
+    takeaway: "选托管控制平面时，退出路径要和 API 兼容性、价格一样当架构属性评估：把通知期、责任上限、数据可携带性写进选型评分，并预先演练「平台两周后消失」的迁移剧本，别等公告出来才发现合同早写好了结局。凭证轮换演练必须覆盖控制面回连到集群的通道（准入 webhook、Konnectivity），否则换钥匙会把门一起焊死；同时记住 Kubernetes Secrets 只是便利对象、不是安全边界——一个被攻陷的可观测性凭证若能读任意 Secret，它的爆炸半径就是整个集群，独立备份与可重放的密钥清单要在平台之外。"
+  },
+  {
     date: "2026-12-01",
     title: "从微服务到智能体：分布式系统的下一次演进，决策质量成为第一等可靠性指标",
     source: "InfoQ · Mallika Rao《From Microservices to Agents: the Next Evolution of Distributed Systems》（2026-11-30），InfoQ 中文 11-30 编译",
@@ -231,6 +247,7 @@ window.DAILY_INTEL = [
 
 /* 每日聚焦主题库：前端按日期轮换，无需网络 */
 window.DAILY_FOCUS = [
+  { theme: "审批边界与退出路径", question: "你给 AI 开发工具链的每一次凭证审批，绑定的是当时审查过的制品版本与目标域名，还是只绑定了一个服务名、后续更新自动继承？日志能看出密钥最终被注入到了哪里吗？而在另一端，如果托管平台明天通知你两周后关停，你的退出演练里凭证轮换会不会先把控制面回连通道与准入 webhook 一起搞坏——那些被读走的 Secret，爆炸半径究竟是一个服务还是整个集群？" },
   { theme: "Agent 的爆炸半径与决策质量", question: "你的 Agent 执行路径是运行时动态决定的——当延迟和错误率都正常、用户看到的答案却在悄悄变差时，你能察觉吗？你有没有追踪工具选择、推理步骤与回退率，还是只盯着基础设施指标？而在另一端，一个跑在 staging 的 Agent 任务，能不能顺手删掉你的生产库？你的备份是和数据躺在同一份可被一次 API 调用抹掉的对象上，还是隔在独立账号与独立密钥边界之后？一个测试任务拿到的凭证，到底能干多少事？" },
   { theme: "故障放大与供应链", question: "你的自动故障转移会把流量导向哪里？如果备份节点跑的是同一份有缺陷的代码、容量余量又正好被侵蚀，「自愈」会不会变成把故障扩散到全区域的放大器？压测用的硬件和流量形态，和真实生产有多像？而在另一端，一个员工的代码托管账号从登录到生产部署之间，隔着几道真正有效的门——源码、CI/CD 密钥、部署权限是不是一次登录就能全线打通？你最敏感的数据，是靠边界保护，还是做到了「后端全线失守也读不到」？" },
   { theme: "发布与恢复", question: "你的部署自动化与弹性伸缩之间，副本数到底归谁管？两个各自测试通过的配置变更，有没有验证过它们组合后的行为？当停机结束、客户端重发 token 带来数十倍回涌流量时，你的扩容预案是按稳态峰值写的，还是按惊群写的？而在给编码 Agent 接知识库之前，你测过它在简单任务上到底是省了 Token，还是白花了钱？" },
