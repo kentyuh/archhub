@@ -12,6 +12,22 @@
  * ============================================================ */
 window.DAILY_INTEL = [
   {
+    date: "2026-12-08",
+    title: "Datadog 开源 PG Proxy：把 PgBouncer、HAProxy、Envoy 三层合成一层，每月代跑 4 万亿条查询",
+    source: "Datadog 工程博客《Open sourcing PG Proxy: How we proxy 4 trillion queries a month》（2026-12-01），GitHub 仓库 DataDog/pg-proxy（Apache-2.0）",
+    tag: "工具",
+    summary: "Datadog 把支撑自家数千台 PostgreSQL 主机、数百个逻辑集群的内部代理开源：过去应用经 PgBouncer 做连接池、HAProxy 做负载均衡与流量切换、Envoy 做服务发现与健康检查，三层各有配置、指标与扩缩容方式，一次从云托管 PostgreSQL 迁到 Kubernetes 要跨团队协调 DNS、代理配置与应用重启。PG Proxy 用纯 Go 把连接池、动态读写路由、认证与遥测收进一层，单实例即可吃多核（PgBouncer 单线程只能靠堆进程扩核），支持事务级连接池加命名 prepared statement 映射，按连接以启动参数开启的动态路由会解析事务首句、把只读事务送到副本且分类偏向主库、副本取不到连接就回退主库；应用只认固定的 proxy 地址与库名，后端目标由平台在运行时统一改，迁移时先把少量合资格读流量切到新集群观察、再协调写切换。生产规模为每月 4 万亿条消息、每核每秒逾 1000 条、每天逾 2 亿次认证、逾 60 万并发客户端连接；内部用 JWT 经客户端库把服务身份放进 password 字段做库级鉴权，并为协议处理、查询代理与结果返回记录 span 接入应用链路。注意内部自研的过载丢弃与自动扩缩容未随本次开源提供，需自行接身份与遥测系统。",
+    takeaway: "数据库访问层值得当成平台的一等能力来收敛，而不是让每个应用各自穿过一串代理：把连接、路由、身份与迁移控制收到同一层，才能让「换后端」变成平台侧一次配置变更，而不是跨团队等应用改 endpoint；同时把静态共享口令换成绑定服务身份的短期凭证，让数据库访问能追到具体服务与具体查询。"
+  },
+  {
+    date: "2026-12-08",
+    title: "Next.js 16.5 引入 Go 路由并用 Go 重写生产服务器：一个应用内按负载选语言，编码 Agent 抹平了跨语言成本",
+    source: "Next.js 官方博客《Native Languages in Next.js》（Tim Neutkens 等，2026-12-02）",
+    tag: "趋势",
+    summary: "Next.js 16.5 开始实验性支持原生后端语言，首个是 Go：开启 experimental.goRoutes 后可在 app/ 下写 route.go，用标准 net/http 的 GET/POST 等顶层函数声明路由，动态段、流式响应、go:embed 与 MaxDuration 常量都沿用既有约定；next build 会把所有 Go 路由编译成一个无运行时依赖的二进制，standalone 部署无需在产物里装 Go。更关键的是同步启动用 Go 重写 next start 生产服务器：加 --experimental-new-server 后由 Go 服务器持有端口、直接调用 route.go，React 渲染与 TS/JS 路由仍转发给 Node.js。官方基准显示 200 次请求累计 active CPU 从 route.ts 的 23.412 秒降到 route.go 的 4.546 秒（约降 81%、5 倍以上），直连 Go 相较经 Node 转发吞吐从 5956 升到 25818 req/s（4.3 倍）、p99 延迟降 59%、每请求 CPU 降 37%。Vercel 上由编码 Agent 驱动的部署从 2026 年初的 3% 涨到 11 月的 60%，官方据此判断跨语言开发与维护成本已被 Agent 大幅压低；文中还引用 Anthropic 用 Claude 把高吞吐 Python API 路径迁到 Rust、每请求 CPU 降约 70% 的案例。当前限制包括需要 Turbopack、Go 路由只能动态执行（不支持 ISR 与静态导出）、React Server Actions 仍在 Node.js 上。",
+    takeaway: "「一个应用一种语言」的取舍正在被重新定价：当编码 Agent 把写与维护第二种语言的边际成本压到很低，为一条高吞吐 webhook、流式代理或 CPU 密集路径单独拆服务的必要性就在下降——值得关注你自己的框架与部署管线，是否允许在既有交付形态内按负载挑运行时，而不是一遇到性能瓶颈就先拆服务；但要把它当实验特性看待，评估时紧盯跨语言排障链路与团队协作成本，而不是只看基准数字。"
+  },
+  {
     date: "2026-12-07",
     title: "Google 开源 ABFS：Android 检出从 36 分钟压到 8 秒，按需虚拟文件系统加两阶段缓存校验支撑并行 Agent 工作区",
     source: "InfoQ《Google Open-Sources ABFS to Accelerate Development in Large Git Repositories》（2026-12-05），Google 开源的 ABFS / CASFS / Ninja-go 代码仓库",
@@ -295,6 +311,7 @@ window.DAILY_INTEL = [
 
 /* 每日聚焦主题库：前端按日期轮换，无需网络 */
 window.DAILY_FOCUS = [
+  { theme: "访问层收敛与语言边界", question: "你的应用抵达数据库之前，要穿过几层各自配置、各自告警、各自扩缩容的代理——连接池、负载均衡、服务发现、健康检查分属几个组件？换一次后端目标要让多少团队改 endpoint，迁移时能不能先把一部分读流量切过去观察再决定写切换；数据库凭证还是长期共享口令，能不能追到「哪个服务的哪条查询」？而在另一端，当编码 Agent 把写和维护第二种语言的成本压到很低，你的框架与部署流水线允许在一个应用里按负载挑运行时吗——高吞吐 webhook 或 CPU 密集路径，你是先拆一个独立服务，还是能在既有交付形态里就地换引擎？" },
   { theme: "并行研发与记忆分层", question: "当几十个编码 Agent 同时在同一仓库开工时，你的瓶颈是算力，还是完整源码副本与重复构建——checkout 与构建产物能不能按需获取、按实际读取内容而不是时间戳校验缓存？而在另一端，Agent 的记忆是你在写入时精心压缩的事实与摘要，还是一份不可变、可用 SQL 与全文检索的原始事件日志；模型升级之后，你的摘要层是在帮忙，还是已经把未来任务真正需要的细节提前丢掉了？" },
   { theme: "密码敏捷性与 Agent 的可验证性", question: "如果把密码算法当成需要替换的依赖，你能在一张表里列出 RSA/ECC 的所有使用点吗——TLS、JWT、签名、固件与硬件信任根各归谁管，哪些供应商在无法升级的设备里写死了算法？「先录下来、以后解密」的密文需要现在就保护，而认证链和供应商替换要以年计，你的迁移优先级是按数据保密年限排的，还是按厂商公告排的？而在另一端，你的 Agent 从改一行提示词到拿到质量结论要多久——有固定提交基线、pass^k 可靠性指标和逐步骤标注的轨迹，还是只靠「跑通一次」的 demo 拍板？" },
   { theme: "Agent 时代的数据底座", question: "当 Agent 能以机器速度建库、改表、丢弃资源，你的数据基础设施是为人类节奏设计的吗？实验是否有隔离分支并继承脱敏与访问控制，多租户是否做到独立密钥与可单独恢复？还有更根本的一个：Agent 查得到数据却答不对业务口径，你的「活跃客户」这类定义，有没有成为机器可读、带权限与审计的一等上下文？" },
@@ -323,6 +340,5 @@ window.DAILY_FOCUS = [
   { theme: "技术选型", question: "最近引入的新技术，有明确的退出机制吗？" },
   { theme: "故障演练", question: "上次做容灾切换演练是什么时候？切换脚本还能用吗？" },
   { theme: "简化", question: "系统里有没有可以删掉而没人会发现的部分？" },
-  { theme: "AI 工程", question: "如果用 AI 增强现有产品，哪个环节 latency 和成本最敏感？" },
-  { theme: "容量规划", question: "大促峰值是均值的几倍？现在的容量够不够？" }
+  { theme: "AI 工程", question: "如果用 AI 增强现有产品，哪个环节 latency 和成本最敏感？" }
 ];

@@ -1,7 +1,29 @@
 {
   "schema": "archhub/knowledge/v1",
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "entries": [
+    {
+      "id": "kb-mxe0u9991la",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-08] Next.js 16.5 引入 Go 路由并用 Go 重写生产服务器：一个应用内按负载选语言，编码 Agent 抹平了跨语言成本",
+      "content": "Next.js 16.5 开始实验性支持原生后端语言，首个是 Go：开启 experimental.goRoutes 后可在 app/ 下写 route.go，用标准 net/http 的 GET/POST 等顶层函数声明路由，动态段、流式响应、go:embed 与 MaxDuration 常量都沿用既有约定；next build 会把所有 Go 路由编译成一个无运行时依赖的二进制，standalone 部署无需在产物里装 Go。更关键的是同步启动用 Go 重写 next start 生产服务器：加 --experimental-new-server 后由 Go 服务器持有端口、直接调用 route.go，React 渲染与 TS/JS 路由仍转发给 Node.js。官方基准显示 200 次请求累计 active CPU 从 route.ts 的 23.412 秒降到 route.go 的 4.546 秒（约降 81%、5 倍以上），直连 Go 相较经 Node 转发吞吐从 5956 升到 25818 req/s（4.3 倍）、p99 延迟降 59%、每请求 CPU 降 37%。Vercel 上由编码 Agent 驱动的部署从 2026 年初的 3% 涨到 11 月的 60%，官方据此判断跨语言开发与维护成本已被 Agent 大幅压低；文中还引用 Anthropic 用 Claude 把高吞吐 Python API 路径迁到 Rust、每请求 CPU 降约 70% 的案例。当前限制包括需要 Turbopack、Go 路由只能动态执行（不支持 ISR 与静态导出）、React Server Actions 仍在 Node.js 上。\n启示：「一个应用一种语言」的取舍正在被重新定价：当编码 Agent 把写与维护第二种语言的边际成本压到很低，为一条高吞吐 webhook、流式代理或 CPU 密集路径单独拆服务的必要性就在下降——值得关注你自己的框架与部署管线，是否允许在既有交付形态内按负载挑运行时，而不是一遇到性能瓶颈就先拆服务；但要把它当实验特性看待，评估时紧盯跨语言排障链路与团队协作成本，而不是只看基准数字。\n分类：趋势 · 来源：Next.js 官方博客《Native Languages in Next.js》（Tim Neutkens 等，2026-12-02）",
+      "tags": [
+        "每日情报",
+        "趋势"
+      ],
+      "created": "2026-12-08"
+    },
+    {
+      "id": "kb-mxe0u999nj",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-08] Datadog 开源 PG Proxy：把 PgBouncer、HAProxy、Envoy 三层合成一层，每月代跑 4 万亿条查询",
+      "content": "Datadog 把支撑自家数千台 PostgreSQL 主机、数百个逻辑集群的内部代理开源：过去应用经 PgBouncer 做连接池、HAProxy 做负载均衡与流量切换、Envoy 做服务发现与健康检查，三层各有配置、指标与扩缩容方式，一次从云托管 PostgreSQL 迁到 Kubernetes 要跨团队协调 DNS、代理配置与应用重启。PG Proxy 用纯 Go 把连接池、动态读写路由、认证与遥测收进一层，单实例即可吃多核（PgBouncer 单线程只能靠堆进程扩核），支持事务级连接池加命名 prepared statement 映射，按连接以启动参数开启的动态路由会解析事务首句、把只读事务送到副本且分类偏向主库、副本取不到连接就回退主库；应用只认固定的 proxy 地址与库名，后端目标由平台在运行时统一改，迁移时先把少量合资格读流量切到新集群观察、再协调写切换。生产规模为每月 4 万亿条消息、每核每秒逾 1000 条、每天逾 2 亿次认证、逾 60 万并发客户端连接；内部用 JWT 经客户端库把服务身份放进 password 字段做库级鉴权，并为协议处理、查询代理与结果返回记录 span 接入应用链路。注意内部自研的过载丢弃与自动扩缩容未随本次开源提供，需自行接身份与遥测系统。\n启示：数据库访问层值得当成平台的一等能力来收敛，而不是让每个应用各自穿过一串代理：把连接、路由、身份与迁移控制收到同一层，才能让「换后端」变成平台侧一次配置变更，而不是跨团队等应用改 endpoint；同时把静态共享口令换成绑定服务身份的短期凭证，让数据库访问能追到具体服务与具体查询。\n分类：工具 · 来源：Datadog 工程博客《Open sourcing PG Proxy: How we proxy 4 trillion queries a month》（2026-12-01），GitHub 仓库 DataDog/pg-proxy（Apache-2.0）",
+      "tags": [
+        "每日情报",
+        "工具"
+      ],
+      "created": "2026-12-08"
+    },
     {
       "id": "kb-mxcl9q882vj",
       "source": "archboard-daily",
