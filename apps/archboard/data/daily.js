@@ -12,6 +12,22 @@
  * ============================================================ */
 window.DAILY_INTEL = [
   {
+    date: "2026-12-09",
+    title: "HashiCorp CI 遭入侵、发布签名密钥疑被窃：签名有效不再证明发布可信，锁文件成了最后一道防线",
+    source: "HashiCorp 安全公告 HCSEC-2026-64（2026-12-07），Aikido Security《Stolen HashiCorp release keys put Terraform and Vault users at risk》（12-07），StepSecurity 分析，BleepingComputer 与 The Register 报道，Hacker News 12-08 热议",
+    tag: "安全",
+    summary: "HashiCorp 12 月 7 日公告称 12 月 5 日在持续集成系统中发现可疑活动，正在排查构建、签名与分发凭证是否被未授权访问，已轮换受影响凭证并暂停新版本发布，同时表示目前未发现已发布的社区版或企业版产品被篡改。Aikido 与 StepSecurity 还原了攻击路径：两个长期存在的 GitHub 机器人账号 hc-github-team-secure-vault-core 和 hashibot-web 在 12 月 5 日向 12 个仓库推送分支，用看似日常的 GitHub Actions 工作流与 Go 测试文件在 PR 触发的测试任务里读取 CI 密钥与云令牌，再把结果以 Base64 或十六进制编码写进公开 job 日志绕过 GitHub 的密钥遮蔽，PR 往往几分钟内关闭、分支被删；至少 6 个仓库（Vault、Packer、开发者门户及 AWS、Azure、GCP 的 Terraform Provider）的凭证外泄，疑似包括生产与预发发布密钥、内部签名服务 Signore 凭证、Artifactory 凭据、Terraform Registry 同步令牌、GitHub App 私钥，以及可修改官网下载链接与安装命令的 Vercel 令牌。风险不在已发布的版本而在下一个版本：签名凭证若真被窃，合法签名不再能证明发布出自 HashiCorp，官网安装命令还可能绕开签名体系；官方建议固定 Terraform 依赖与锁文件、只从官方 Registry 获取 Provider、暂停自动升级并核对活动日志，公告尚未公布轮换后的新密钥指纹或受影响版本清单。",
+    takeaway: "把「供应商签名有效」从充分条件降级为必要条件之一：供应链信任要能落到你自己可验证、可冻结的基线上——提交 .terraform.lock.hcl、固定版本与镜像摘要、关掉自动升级与 latest 标签，并要求新版本同时有匹配的 tag、changelog 与公告才放行；同时在自己的 CI 里做同样的收敛，清查有写权限的机器人账号、禁止在 PR 触发的任务里接触发布密钥，因为这次的入口不是 0day，只是两个长期机器人账号加上一次带真实密钥的测试任务。"
+  },
+  {
+    date: "2026-12-09",
+    title: "Cloudflare 让 workerd 可自托管多机集群：对象存储条件写入取代 etcd，但每次确认写都要等一次桶往返",
+    source: "Cloudflare 官方更新日志《Self-host Workers and Durable Objects with workerd clustering (experimental)》（2026-12-03），workerd.dev 的 guarantees / cluster / limitations 文档",
+    tag: "实践",
+    summary: "Cloudflare 12 月 3 日把支撑 Workers 的开源运行时 workerd 从单实例本地开发推进到实验性多机集群：多个实例指向同一个支持条件写入的对象存储桶（R2、S3 或 GCS），每个 Durable Object 的 SQLite 数据库持久化在桶里，靠条件写入为每个对象选出一个 leader，无需 etcd 或 ZooKeeper 之类的共识服务；任意实例都能接请求并转发到 leader，故障实例的对象在租约到期后由其他实例接管且不丢已确认写入。官方列出的场景包括数据驻留要求下的 VPC、Kubernetes 与本地部署、给有状态 AI Agent 每人一个带 SQLite 记忆与闹钟的 Durable Object、给聊天室或协作文档各一个数据库、以及用单个对象做锁与任务调度；D1、R2、Workflows、Cron Triggers、Cache API 等也一并编进单一二进制，但需 --experimental，集群里 KV 与 Queues 仍需 Cap'n Proto 配置。代价同样明确：每条已确认写入都要等对象存储往返，Cloudflare 用洛杉矶虚拟机对 R2 的实测单次写约 0.5 秒、单对象每秒约 2 次串行写；每个实例每几秒续租、每 3 秒列一次其他实例的租约，一个空闲三节点集群每月仅心跳就烧掉约 415 万至 518 万次 Class A 操作；对象不会自动均衡、WebSocket 在接管时断开、集群流量不加密且 workerd 不是硬化沙箱，官方明确说集群只用于运行单一可信应用。",
+    takeaway: "「去掉共识服务」是有代价的架构搬迁，不是免费简化：用对象存储条件写入换掉 etcd，换来的是部署形态的自由度，付出的是每次确认写的延迟下限、持续的心跳与桶操作成本，以及故障接管时连接与内存状态的丢失。这类能力值得在 staging 保真、数据驻留和能容忍约 500 毫秒写入的 Agent 状态场景里试，但别当成托管服务的平替——先把已确认写与未回执请求的语义、幂等重试与成本模型算清楚，再决定要不要把有状态协调从自己的消息中间件上搬走。"
+  },
+  {
     date: "2026-12-08",
     title: "Datadog 开源 PG Proxy：把 PgBouncer、HAProxy、Envoy 三层合成一层，每月代跑 4 万亿条查询",
     source: "Datadog 工程博客《Open sourcing PG Proxy: How we proxy 4 trillion queries a month》（2026-12-01），GitHub 仓库 DataDog/pg-proxy（Apache-2.0）",
@@ -311,6 +327,7 @@ window.DAILY_INTEL = [
 
 /* 每日聚焦主题库：前端按日期轮换，无需网络 */
 window.DAILY_FOCUS = [
+  { theme: "供应链信任与状态托管", question: "当发布方的签名密钥可能已经泄露，你的部署门禁还能基于什么做信任判断——锁文件、版本固定、镜像摘要与多渠道交叉验证，哪一样是你今天真正强制执行的？有写权限的机器人账号，能不能在 PR 触发的测试任务里碰到发布密钥？而在另一端，如果你要把有状态协调搬到对象存储加条件写入的方案上，算过每次确认写的延迟下限、空闲心跳的账单成本和故障接管时断开的连接吗——去掉共识服务，究竟是简化，还是把成本换了个地方付？" },
   { theme: "访问层收敛与语言边界", question: "你的应用抵达数据库之前，要穿过几层各自配置、各自告警、各自扩缩容的代理——连接池、负载均衡、服务发现、健康检查分属几个组件？换一次后端目标要让多少团队改 endpoint，迁移时能不能先把一部分读流量切过去观察再决定写切换；数据库凭证还是长期共享口令，能不能追到「哪个服务的哪条查询」？而在另一端，当编码 Agent 把写和维护第二种语言的成本压到很低，你的框架与部署流水线允许在一个应用里按负载挑运行时吗——高吞吐 webhook 或 CPU 密集路径，你是先拆一个独立服务，还是能在既有交付形态里就地换引擎？" },
   { theme: "并行研发与记忆分层", question: "当几十个编码 Agent 同时在同一仓库开工时，你的瓶颈是算力，还是完整源码副本与重复构建——checkout 与构建产物能不能按需获取、按实际读取内容而不是时间戳校验缓存？而在另一端，Agent 的记忆是你在写入时精心压缩的事实与摘要，还是一份不可变、可用 SQL 与全文检索的原始事件日志；模型升级之后，你的摘要层是在帮忙，还是已经把未来任务真正需要的细节提前丢掉了？" },
   { theme: "密码敏捷性与 Agent 的可验证性", question: "如果把密码算法当成需要替换的依赖，你能在一张表里列出 RSA/ECC 的所有使用点吗——TLS、JWT、签名、固件与硬件信任根各归谁管，哪些供应商在无法升级的设备里写死了算法？「先录下来、以后解密」的密文需要现在就保护，而认证链和供应商替换要以年计，你的迁移优先级是按数据保密年限排的，还是按厂商公告排的？而在另一端，你的 Agent 从改一行提示词到拿到质量结论要多久——有固定提交基线、pass^k 可靠性指标和逐步骤标注的轨迹，还是只靠「跑通一次」的 demo 拍板？" },
@@ -339,6 +356,5 @@ window.DAILY_FOCUS = [
   { theme: "团队协作", question: "团队的沟通结构，和你想设计的系统结构一致吗？" },
   { theme: "技术选型", question: "最近引入的新技术，有明确的退出机制吗？" },
   { theme: "故障演练", question: "上次做容灾切换演练是什么时候？切换脚本还能用吗？" },
-  { theme: "简化", question: "系统里有没有可以删掉而没人会发现的部分？" },
-  { theme: "AI 工程", question: "如果用 AI 增强现有产品，哪个环节 latency 和成本最敏感？" }
+  { theme: "简化", question: "系统里有没有可以删掉而没人会发现的部分？" }
 ];
