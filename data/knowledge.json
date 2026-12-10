@@ -1,7 +1,29 @@
 {
   "schema": "archhub/knowledge/v1",
-  "updated": "2026-12-09",
+  "updated": "2026-12-10",
   "entries": [
+    {
+      "id": "kb-mxgv5o7s2q5",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-10] Cloudflare CLI 1.0 把 3125 个 API 操作做成按需发现的命令行：给 Agent 暴露工具面，渐进发现比一次性灌入 MCP schema 省 11 到 20 倍上下文",
+      "content": "12 月 8 日 GA 的 Cloudflare CLI（cf 1.0）用 3071 个 OpenAPI 生成操作加 54 个手写工作流命令覆盖整个控制平面（DNS、缓存清除、WAF 规则集、Zero Trust、R2、D1 等），而 Workers MCP 只有 89 个工具、Wrangler 4 约 280 个命令。独立工程师 Aleksei Aleinikov 12 月 9 日发布可复现基准与源码拆解：把全部 3071 个操作一次性序列化进 MCP tools/list 约需 345,170 token（1.35 MB），在第一个 prompt 前就超过 200K 上下文窗口，这也是 Cloudflare Remote MCP 被拆成 13 个以上窄服务的原因；cf 走「cli search → schema → --dry-run」的渐进发现路径，单个任务只花 341 到 591 token，比 89 工具 MCP 的 6,730 token upfront 省 11.4 到 19.7 倍。冷启动 172.3 毫秒、峰值内存 68.4 MiB，比 Wrangler 4 的 568.4 毫秒与 195.9 MiB 快 3.3 倍、省 2.86 倍内存。文章同时点出三个上线第一天就该锁死的生产陷阱：默认遥测会把最长 1024 字符的原始 searchQuery 发往 sparrow.cloudflare.com（连本地 BM25 搜索的词也发）；多态 oneOf／anyOf 端点的 requestBodyFields 为空、typed flags 直接报 Unknown arguments，必须改走 --body 加 --dry-run；以及 LLM 直接生成 curl 时一次错误的 PUT 到 rulesets phase entrypoint 会整段替换 WAF 或缓存规则集、静默抹掉整个 zone 的覆盖规则。\n启示：给 Agent 设计工具面时，上下文成本是一条硬架构约束：把整个 API 全量塞进 tools/list 会在第一个 prompt 前就吃掉上下文，按「搜索命令 → 看 schema → dry-run」渐进发现能把每任务上下文税从数千 token 压到几百，CLI 这类声明式接口在这里比巨型 MCP 更划算。但工具面越宽，爆炸半径越大——默认遥测泄露搜索词、多态端点静默拒绝参数、一次 PUT 覆盖整段规则集，都要求接入第一天就关遥测、用按任务收窄的 API Token 而非宽权限 OAuth、强制 dry-run 与单规则 PATCH，并把每个工具是否可重试写成机器可读声明，而不是寄望于提示词约束。\n分类：工具 · 来源：Aleksei Aleinikov《Cloudflare CLI (cf) 1.0 vs. Wrangler 4 & Cloudflare MCP: 3,125-Command Benchmark & AI Agent Reality》（2026-12-09），Cloudflare CLI cf@1.0.0 GA（2026-12-08）",
+      "tags": [
+        "每日情报",
+        "工具"
+      ],
+      "created": "2026-12-10"
+    },
+    {
+      "id": "kb-mxgv5o7s70m",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-10] ClickHouse 用一个 WAL 监听器把 Postgres 跨可用区零数据丢失从三台服务器降到两台：把「持久化」和「可接管」拆成两种备库角色",
+      "content": "跨可用区零数据丢失的主流答案是三台服务器（一主两备），提交需两台把 WAL 落盘形成法定人数，代价是第二台完整 Postgres 进程的算力与多可用区配额；ClickHouse 12 月 9 日宣布 Managed Postgres 的同步高可用新形态进入公测，把第二台备库的 WAL 持久化职责交给一个不跑数据库引擎的轻量容器 WalListener。WalListener 接收 WAL 流、落到本地 NVMe 并 fsync 后才确认提交，典型只占主库约十六分之一 vCPU、上限 2 个 vCPU，提交延迟仍低于 1 毫秒；正常运行是双确认模式（备库与监听器任一确认即算持久化），备库网络闪断时切到单确认模式、停止批量 fsync 改为每条落盘即确认，同时 Kubernetes 运维器暂停节点驱逐与各类升级以免干掉唯一确认方，备库自行追平后切回。主库故障时控制平面比较两边 LSN：备库领先则直接提升、无需上传任何数据；备库落后则 WalListener 把累积 WAL 上传归档、备库回放后再提升；备库始终不恢复则监听器一直单确认，即使无任何热备库可用也会上传故障主库 WAL 供新主库恢复。官方明确关键业务仍推荐两备库，因为长时间可用区故障时替换机供应很慢；把 WAL 持久化从引擎拆出并非新思路（PostgreSQL 9.5 起有 pg_receivewal --synchronous，Aurora、Lakebase、HorizonDB 也都走这条路），这次是把思路搬回本地 NVMe 部署，代码承诺后续开源。\n启示：把「数据不丢」拆成两项可分别优化的任务——「有副本把 WAL 落盘」和「有节点随时能接管」——你会发现法定人数要几台机器、和你愿意为它付几台完整实例的钱，其实是两个问题；做高可用设计时应逐个故障场景核对确认方是谁、单确认模式下 fsync 策略与运维动作是否同步收紧，而不是只看 RPO=0 的宣传。这条路线目前是公测且监听器代码未开源，关键业务仍按两备库兜底，等实现细节公开再评估它能否走出托管服务。\n分类：实践 · 来源：ClickHouse 工程博客《Why Postgres synchronous replication doesn't have to cost 3x》（Andrey Chudnovskiy / Gülçin Yıldırım Jelínek，2026-12-09），墨天轮数据库社区中文编译（2026-12-10）",
+      "tags": [
+        "每日情报",
+        "实践"
+      ],
+      "created": "2026-12-10"
+    },
     {
       "id": "kb-mxffuym051l",
       "source": "archboard-daily",

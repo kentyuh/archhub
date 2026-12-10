@@ -12,6 +12,22 @@
  * ============================================================ */
 window.DAILY_INTEL = [
   {
+    date: "2026-12-10",
+    title: "ClickHouse 用一个 WAL 监听器把 Postgres 跨可用区零数据丢失从三台服务器降到两台：把「持久化」和「可接管」拆成两种备库角色",
+    source: "ClickHouse 工程博客《Why Postgres synchronous replication doesn't have to cost 3x》（Andrey Chudnovskiy / Gülçin Yıldırım Jelínek，2026-12-09），墨天轮数据库社区中文编译（2026-12-10）",
+    tag: "实践",
+    summary: "跨可用区零数据丢失的主流答案是三台服务器（一主两备），提交需两台把 WAL 落盘形成法定人数，代价是第二台完整 Postgres 进程的算力与多可用区配额；ClickHouse 12 月 9 日宣布 Managed Postgres 的同步高可用新形态进入公测，把第二台备库的 WAL 持久化职责交给一个不跑数据库引擎的轻量容器 WalListener。WalListener 接收 WAL 流、落到本地 NVMe 并 fsync 后才确认提交，典型只占主库约十六分之一 vCPU、上限 2 个 vCPU，提交延迟仍低于 1 毫秒；正常运行是双确认模式（备库与监听器任一确认即算持久化），备库网络闪断时切到单确认模式、停止批量 fsync 改为每条落盘即确认，同时 Kubernetes 运维器暂停节点驱逐与各类升级以免干掉唯一确认方，备库自行追平后切回。主库故障时控制平面比较两边 LSN：备库领先则直接提升、无需上传任何数据；备库落后则 WalListener 把累积 WAL 上传归档、备库回放后再提升；备库始终不恢复则监听器一直单确认，即使无任何热备库可用也会上传故障主库 WAL 供新主库恢复。官方明确关键业务仍推荐两备库，因为长时间可用区故障时替换机供应很慢；把 WAL 持久化从引擎拆出并非新思路（PostgreSQL 9.5 起有 pg_receivewal --synchronous，Aurora、Lakebase、HorizonDB 也都走这条路），这次是把思路搬回本地 NVMe 部署，代码承诺后续开源。",
+    takeaway: "把「数据不丢」拆成两项可分别优化的任务——「有副本把 WAL 落盘」和「有节点随时能接管」——你会发现法定人数要几台机器、和你愿意为它付几台完整实例的钱，其实是两个问题；做高可用设计时应逐个故障场景核对确认方是谁、单确认模式下 fsync 策略与运维动作是否同步收紧，而不是只看 RPO=0 的宣传。这条路线目前是公测且监听器代码未开源，关键业务仍按两备库兜底，等实现细节公开再评估它能否走出托管服务。"
+  },
+  {
+    date: "2026-12-10",
+    title: "Cloudflare CLI 1.0 把 3125 个 API 操作做成按需发现的命令行：给 Agent 暴露工具面，渐进发现比一次性灌入 MCP schema 省 11 到 20 倍上下文",
+    source: "Aleksei Aleinikov《Cloudflare CLI (cf) 1.0 vs. Wrangler 4 & Cloudflare MCP: 3,125-Command Benchmark & AI Agent Reality》（2026-12-09），Cloudflare CLI cf@1.0.0 GA（2026-12-08）",
+    tag: "工具",
+    summary: "12 月 8 日 GA 的 Cloudflare CLI（cf 1.0）用 3071 个 OpenAPI 生成操作加 54 个手写工作流命令覆盖整个控制平面（DNS、缓存清除、WAF 规则集、Zero Trust、R2、D1 等），而 Workers MCP 只有 89 个工具、Wrangler 4 约 280 个命令。独立工程师 Aleksei Aleinikov 12 月 9 日发布可复现基准与源码拆解：把全部 3071 个操作一次性序列化进 MCP tools/list 约需 345,170 token（1.35 MB），在第一个 prompt 前就超过 200K 上下文窗口，这也是 Cloudflare Remote MCP 被拆成 13 个以上窄服务的原因；cf 走「cli search → schema → --dry-run」的渐进发现路径，单个任务只花 341 到 591 token，比 89 工具 MCP 的 6,730 token upfront 省 11.4 到 19.7 倍。冷启动 172.3 毫秒、峰值内存 68.4 MiB，比 Wrangler 4 的 568.4 毫秒与 195.9 MiB 快 3.3 倍、省 2.86 倍内存。文章同时点出三个上线第一天就该锁死的生产陷阱：默认遥测会把最长 1024 字符的原始 searchQuery 发往 sparrow.cloudflare.com（连本地 BM25 搜索的词也发）；多态 oneOf／anyOf 端点的 requestBodyFields 为空、typed flags 直接报 Unknown arguments，必须改走 --body 加 --dry-run；以及 LLM 直接生成 curl 时一次错误的 PUT 到 rulesets phase entrypoint 会整段替换 WAF 或缓存规则集、静默抹掉整个 zone 的覆盖规则。",
+    takeaway: "给 Agent 设计工具面时，上下文成本是一条硬架构约束：把整个 API 全量塞进 tools/list 会在第一个 prompt 前就吃掉上下文，按「搜索命令 → 看 schema → dry-run」渐进发现能把每任务上下文税从数千 token 压到几百，CLI 这类声明式接口在这里比巨型 MCP 更划算。但工具面越宽，爆炸半径越大——默认遥测泄露搜索词、多态端点静默拒绝参数、一次 PUT 覆盖整段规则集，都要求接入第一天就关遥测、用按任务收窄的 API Token 而非宽权限 OAuth、强制 dry-run 与单规则 PATCH，并把每个工具是否可重试写成机器可读声明，而不是寄望于提示词约束。"
+  },
+  {
     date: "2026-12-09",
     title: "HashiCorp CI 遭入侵、发布签名密钥疑被窃：签名有效不再证明发布可信，锁文件成了最后一道防线",
     source: "HashiCorp 安全公告 HCSEC-2026-64（2026-12-07），Aikido Security《Stolen HashiCorp release keys put Terraform and Vault users at risk》（12-07），StepSecurity 分析，BleepingComputer 与 The Register 报道，Hacker News 12-08 热议",
@@ -327,6 +343,7 @@ window.DAILY_INTEL = [
 
 /* 每日聚焦主题库：前端按日期轮换，无需网络 */
 window.DAILY_FOCUS = [
+  { theme: "持久化的成本拆分与工具面预算", question: "为了实现跨可用区零数据丢失，你付的是三台完整数据库实例的钱，还是已经把「把日志落盘」与「随时能接管」拆成两种不同权重的角色分别定价？当唯一确认方只剩一个轻量组件时，单确认模式下的 fsync 策略、运维冻结与故障转移的 LSN 对齐，你逐一核对过吗——别只盯着 RPO=0 这一行宣传。而在另一端，你给 Agent 暴露的是一份一次性塞满上下文的工具清单，还是可搜索、可看 schema、可 dry-run 的渐进式接口？当工具面从几十个操作涨到几千个，光是把定义注入上下文要花多少 token、搜索词会不会进了遥测、一次错误的写调用会不会覆盖整段规则集，这些是不是在你接入第一天就被当成了硬约束，而不是事后才发现的事故？" },
   { theme: "供应链信任与状态托管", question: "当发布方的签名密钥可能已经泄露，你的部署门禁还能基于什么做信任判断——锁文件、版本固定、镜像摘要与多渠道交叉验证，哪一样是你今天真正强制执行的？有写权限的机器人账号，能不能在 PR 触发的测试任务里碰到发布密钥？而在另一端，如果你要把有状态协调搬到对象存储加条件写入的方案上，算过每次确认写的延迟下限、空闲心跳的账单成本和故障接管时断开的连接吗——去掉共识服务，究竟是简化，还是把成本换了个地方付？" },
   { theme: "访问层收敛与语言边界", question: "你的应用抵达数据库之前，要穿过几层各自配置、各自告警、各自扩缩容的代理——连接池、负载均衡、服务发现、健康检查分属几个组件？换一次后端目标要让多少团队改 endpoint，迁移时能不能先把一部分读流量切过去观察再决定写切换；数据库凭证还是长期共享口令，能不能追到「哪个服务的哪条查询」？而在另一端，当编码 Agent 把写和维护第二种语言的成本压到很低，你的框架与部署流水线允许在一个应用里按负载挑运行时吗——高吞吐 webhook 或 CPU 密集路径，你是先拆一个独立服务，还是能在既有交付形态里就地换引擎？" },
   { theme: "并行研发与记忆分层", question: "当几十个编码 Agent 同时在同一仓库开工时，你的瓶颈是算力，还是完整源码副本与重复构建——checkout 与构建产物能不能按需获取、按实际读取内容而不是时间戳校验缓存？而在另一端，Agent 的记忆是你在写入时精心压缩的事实与摘要，还是一份不可变、可用 SQL 与全文检索的原始事件日志；模型升级之后，你的摘要层是在帮忙，还是已经把未来任务真正需要的细节提前丢掉了？" },
@@ -355,6 +372,5 @@ window.DAILY_FOCUS = [
   { theme: "成本", question: "云账单里增长最快的是哪项？架构上有没有优化空间？" },
   { theme: "团队协作", question: "团队的沟通结构，和你想设计的系统结构一致吗？" },
   { theme: "技术选型", question: "最近引入的新技术，有明确的退出机制吗？" },
-  { theme: "故障演练", question: "上次做容灾切换演练是什么时候？切换脚本还能用吗？" },
-  { theme: "简化", question: "系统里有没有可以删掉而没人会发现的部分？" }
+  { theme: "故障演练", question: "上次做容灾切换演练是什么时候？切换脚本还能用吗？" }
 ];
