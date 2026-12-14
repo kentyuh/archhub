@@ -1,7 +1,29 @@
 {
   "schema": "archhub/knowledge/v1",
-  "updated": "2026-12-11",
+  "updated": "2026-12-14",
   "entries": [
+    {
+      "id": "kb-mxmldeko566",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-14] orjson 五个未修复高危 CVE：一枚签名合法的普通 JWT 被读成管理员，跨请求缓存投毒让多租户权限失守",
+      "content": "Trail of Bits 与 OpenAI 于 12 月 10 日联合披露：Python JSON 库 orjson 存在 5 个未修复高危漏洞（3 个由 OpenAI CNA 分配 CVE-2026-111182／111186／111189，2 个由 CERT 分配 CVE-2026-120505／120506），两支团队各自独立发现并在测试中复现了代码执行，列为严重风险——约 3000 个包直接依赖 orjson、17000 个间接依赖，每天下载约 800 万次。两类核心威胁都打在高频后端最习以为常的路径上：一是序列化不可信数据时可触发任意代码执行（团队的普遍误解是「序列化内部对象总归安全」）；二是 orjson 为加速使用的键缓存优化采用弱哈希函数，可被滥用来在一次或多次反序列化之间伪造、改写键——演示中一枚签名完全合法、本应是普通用户的 JWT，经 orjson 反序列化后被读成 admin；更严重的是这层键缓存跨请求持久存在，前一个请求放入 admin 键、后一个无关请求就能被读成管理员权限，直接构成多租户后端上的权限提升与跨请求投毒。受影响版本包括最新的 3.13.0、整个 3.12.x／3.11.x，最早追溯到 2024 年 7 月的 3.10.6，更老版本也可能中招，降级不是办法。披露过程同样触目：Trail of Bits 7 月 25 日发现、8 月 6 日起两次联系维护者，OpenAI 与 CERT、PSF 的 Seth Larson 反复联络，维护者仅有一次含糊回复、既不确认漏洞也不提供威胁模型，却在 8 月 14 日与 10 月 7 日照常发布了 3.12.0 与 3.13.0，103 天后按计划公开。官方建议迁移到标准库 json 或 jiter（12 月 11 日从 pydantic_core 更新为 jiter），短期可用 Trail of Bits 的临时分支 meteorjson（保持 3.13 API、维护到 2027 年 5 月 31 日，并明确提醒这是有窗口期的临时方案）。\n启示：把「签名验证通过」和「权限判定正确」当成两件事：这次攻击里签名校验毫无差错，是解析器返回了错误的权限结果——任何在反序列化之后直接信任字段含义的鉴权逻辑都要重新审视。对架构负责人，这不是「下周升个小版本」的常规 CVE，而是要立刻盘点的供应链风险：先查直接依赖，更要查 17000 个间接依赖里藏着的 orjson（pip show／uv tree --invert 反查 Required-by），再按「标准库 json／jiter／临时 meteorjson」三条路排迁移优先级，并记住维护窗口 2027-05-31 之后需要二次迁移。更深一层的教训是依赖治理：一个日均 800 万下载、被数万项目信任的基础库，维护者在 103 天、多次联络、两个新版本发布中始终不修复，说明把关键路径押在单一、无备份维护者上本身就是架构风险——对这类「性能甜点但治理薄弱」的依赖，要么备好可切换的替代方案，要么保有一支自己能兜底的分支。\n分类：安全 · 来源：Trail of Bits 官方博客《Unpatched critical vulnerabilities in orjson》（Alexis Challande / William Tan / Predrag Gruevski，2026-12-10），OpenAI 联合披露，CERT VU#691395，12-11 更新",
+      "tags": [
+        "每日情报",
+        "安全"
+      ],
+      "created": "2026-12-14"
+    },
+    {
+      "id": "kb-mxmldeko6zh",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-14] Cloudflare 开源自研推理引擎 Infire 并宣布不再用于新模型部署：用一年学会一个引擎，再把团队退回 SGLang 与 vLLM",
+      "content": "Cloudflare 12 月 11 日把自研推理引擎 Infire 按 Apache 2.0 开源，并明确表示不再用它部署新模型——这不是产品发布，而是一份「自研引擎为什么划不来」的坦白。Infire 始于 2025 年、用 Rust 编写，目标是「每卡更高吞吐、不牺牲延迟」以少用 GPU；它带团队深入理解了 KV cache、批处理、CUDA kernel、MoE（Kimi 的分组专家选择）与 MLA（压缩潜在 KV 向量）这些推理栈细节，在 8×H200 上对 Kimi K2.7 Code 的高并发场景 prefill 比 SGLang 0.5.18 快约 44%、decode 快约 14%，并把 prefill/decode 拆成三台独立服务器（router、prefill 用 TP4/PP2、decode 用 TP8/PP1，经 RDMA 加 Mooncake 传 KV cache、只支持 FP8，Workers AI 切分离式服务后每 token 的 p90 降约 3 倍）。但代价是 Infire 在新模型与新服务特性上已落后主流引擎一代，而写博客时 Kimi K3.1 Pro 权重刚发布——参数从 1T 涨到 2.8T、换注意力架构、换权重与激活的数据类型；靠 AI Agent 适配或许可行，但人还要 prompt、review、test、deploy、monitor，这些人类工作累加起来挤占了思考更大问题的时间。Cloudflare 的结论是把精力放回 SGLang、vLLM 这类大社区引擎并回馈改进：对许多 Agent 负载，模型延迟被多次模型与工具调用掩盖，「多榨一点 token」未必改善终端体验，更丰富的 API、更强的 Agent 与交互方式可能更重要。\n启示：自研基础设施前先诚实算账：真正的成本不是把内核写快，而是让引擎永远跟上模型与硬件的迭代——Cloudflare 用一年换来深度理解后主动退回开源社区，说明「学会它」和「长期维护它」是两笔完全不同的账。判断点在于你的差异化到底在哪：如果瓶颈在 Agent 编排、API 与交互而不是每卡吞吐，就不该用一支团队去追推理引擎的代差，把人力投到有社区的开源项目上做回馈，既跟得上生态又保住影响力。同时记住一条选型原则：GPU 世代更替会同时改变权衡，最新硬件未必最适合你的负载，模型规模、上下文长度、批大小、延迟要求与硬件成本要一起算——这也是「自研引擎省 GPU」的账在模型半年一换时极易翻盘的原因。\n分类：观点 · 来源：Cloudflare 官方博客《Open-sourcing Infire: Lessons from building an inference engine in Rust》（Sven Sauleau，2026-12-11），GitHub cloudflareresearch/infire（Apache-2.0）",
+      "tags": [
+        "每日情报",
+        "观点"
+      ],
+      "created": "2026-12-14"
+    },
     {
       "id": "kb-mxia175x4j2",
       "source": "archboard-daily",
