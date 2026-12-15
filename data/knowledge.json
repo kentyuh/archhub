@@ -1,7 +1,29 @@
 {
   "schema": "archhub/knowledge/v1",
-  "updated": "2026-12-14",
+  "updated": "2026-12-15",
   "entries": [
+    {
+      "id": "kb-mxo0iwidkx",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-15] NemesIIS（CVE-2026-142748）：一个特制 HTTP 请求打穿默认配置的 IIS，9.8 分的逻辑漏洞由 OpenAI Codex 找出来",
+      "content": "微软 12 月补丁日修复 CVE-2026-142748（代号 NemesIIS，CVSS 3.1 9.8、Critical）：它不是缓冲区溢出之类的内存破坏，而是 ASP.NET 运行时编译管线里的纯逻辑缺陷（CWE-94 代码注入）——管线对 HTTP 请求 URL 路径的规范化与转义不足，攻击者只需发送含编码引号、全角标点、行分隔符等特殊字符的特制路径，就能突破动态生成源码的编译器指令边界，让可控内容被当作代码编译执行，拿到 Web 应用进程 w3wp.exe 的权限；默认配置下单个请求即可触发，利用门槛极低，PoC 已公开。影响面是所有跑传统 ASP.NET（.NET Framework）的 IIS（覆盖 Windows Server 2012 至 2025 多个版本），并波及共用这条管线的 WSUS、AD FS、Exchange、SharePoint 等，而 .NET Core、.NET 5+ 与 ASP.NET Core 不受影响。该漏洞 12-02 由研究员 Adam Kues 借助 OpenAI 的 Codex 与 Daybreak 模型发现并上报，12-08 随补丁日修复，六天完成闭环；OpenAI 同时用 Codex 在自有环境设计并测试临时缓解措施、把方案分享给 Cloudflare 与 Akamai，CISA 随后将其列入已知被利用漏洞（KEV）目录。\n启示：两件事值得架构负责人立刻做：一是在资产清单里精确区分「传统 ASP.NET/.NET Framework」与「.NET Core/5+」——前者默认配置即中招，后者完全免疫，这条界线直接决定补丁优先级与暴露面判断，别再用一句「我们是 .NET 栈」含混过去；把对外 IIS 与 Exchange OWA、WSUS、AD FS 排在修补最前面，并用 WAF 与路径规范化规则做临时收敛。二是正视「AI 找洞」已成常态：一个 9.8 分的逻辑漏洞由 Codex 在六天内从发现走到修复，说明靠人工审计守住遗产系统的时代正在结束——要么把 AI 辅助安全测试纳入自己的发布前门禁，要么假设对手也在用同样的工具，尽早规划 .NET Framework 遗产系统的收敛与下线。\n分类：安全 · 来源：微软 MSRC 12 月补丁日公告与 CVE-2026-142748（2026-12-08），OpenAI 与 Searchlight Cyber 联合披露（研究员 Adam Kues 借助 Codex 与 Daybreak 模型发现），CNVD/CNCERT 安全公告 CNTA-2026-0009（12-09），CISA KEV 收录（12-11）",
+      "tags": [
+        "每日情报",
+        "安全"
+      ],
+      "created": "2026-12-15"
+    },
+    {
+      "id": "kb-mxo0iwid315",
+      "source": "archboard-daily",
+      "title": "[情报·2026-12-15] vLLM 把 colocated RL 的睡眠显存从 16,730 MiB 压到 3 MiB：用 CUDA 进程 checkpoint 把整张 GPU 还给 trainer，但真正的收益拐点在 12.6 GiB",
+      "content": "强化学习的常见做法是让推理（rollout）与训练共用同一批 GPU：vLLM 在两轮 rollout 之间进入 sleep，把卡让给 trainer；但 vLLM 睡眠时残留的每一点显存，都是 trainer 拿不到的显存，直接压住它的 micro-batch、序列长度与吞吐。vLLM 联合 NVIDIA 与阿里云，在 GB300 节点、DeepSeek-V4.1-Flash DP4EP4、driver 610 上，把最忙那张卡的 level-1 sleep 占用从 16,730 MiB 降到 3 MiB：第一步让 API server 不再创建 CUDA context、host 权重备份改用锁页的 cudaHostAlloc，降到 4,887 MiB；第二步对每个 worker 做 CUDA 进程 checkpoint，把剩余 GPU 状态搬到 host RAM 并放回相同虚拟地址，先前 capture 的 CUDA graphs 因此继续可用，降到 3 MiB；第三步用 pinned staging、NUMA 绑定与 uvm_disable_sam_migration=1 消除反复出现的 128 MiB UVM 残留；第四步与 NVIDIA 一起用 NCCL 的 ncclCommSuspend 和 driver r620 的 IMEX/FABRIC 修复，把能力扩到 DP+EP、RoCE、MNNVL 与 custom all-reduce。checkpoint 唤醒首次约 17.1 秒、之后 2 至 7 秒，远快于 restart 的 135 至 175 秒权重加载加 79 至 118 秒 CUDA graph 重捕获，gsm8k 准确率睡前后一致。\n启示：最值得带走的不是 3 MiB 这个极限数字，而是收益拐点：当 vLLM 占用从 16.3 GiB 降到 12.6 GiB 时，trainer 的 micro-batch 就能从 1 提到 2、吞吐涨约 6% 至 7%，再往下压到 3 MiB 收益不到 1%——共置训练与推理时，先算出「够用」的那条线，再决定要不要为最后几 GiB 付出工程复杂度。同时要看清 checkpoint 的账：它要求释放并重建指向其他进程、GPU 或 NIC 的 links，与 custom all-reduce、NVLS、跨节点 symmetric memory 天然冲突，关闭 custom all-reduce 会让 TP4 decode 单 token 慢约 41%；目前 main 分支只跑单机 TP 且不含专家并行。把这类能力纳入平台前，先评估你的并行拓扑、驱动版本与首唤醒延迟是否付得起。\n分类：性能 · 来源：vLLM 官方博客《vLLM Sleep Now Gives the Trainer the Whole GPU, Leaving Just 3 MiB》（Zhixin Huo·阿里云、Nils Matteson·Inferact、NVIDIA 团队、Ao Shen·Inferact，2026-12-07），DigIntoAI 2026-12-12 汇总",
+      "tags": [
+        "每日情报",
+        "性能"
+      ],
+      "created": "2026-12-15"
+    },
     {
       "id": "kb-mxmldeko566",
       "source": "archboard-daily",

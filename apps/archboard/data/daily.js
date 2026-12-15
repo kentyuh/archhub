@@ -12,6 +12,22 @@
  * ============================================================ */
 window.DAILY_INTEL = [
   {
+    date: "2026-12-15",
+    title: "vLLM 把 colocated RL 的睡眠显存从 16,730 MiB 压到 3 MiB：用 CUDA 进程 checkpoint 把整张 GPU 还给 trainer，但真正的收益拐点在 12.6 GiB",
+    source: "vLLM 官方博客《vLLM Sleep Now Gives the Trainer the Whole GPU, Leaving Just 3 MiB》（Zhixin Huo·阿里云、Nils Matteson·Inferact、NVIDIA 团队、Ao Shen·Inferact，2026-12-07），DigIntoAI 2026-12-12 汇总",
+    tag: "性能",
+    summary: "强化学习的常见做法是让推理（rollout）与训练共用同一批 GPU：vLLM 在两轮 rollout 之间进入 sleep，把卡让给 trainer；但 vLLM 睡眠时残留的每一点显存，都是 trainer 拿不到的显存，直接压住它的 micro-batch、序列长度与吞吐。vLLM 联合 NVIDIA 与阿里云，在 GB300 节点、DeepSeek-V4.1-Flash DP4EP4、driver 610 上，把最忙那张卡的 level-1 sleep 占用从 16,730 MiB 降到 3 MiB：第一步让 API server 不再创建 CUDA context、host 权重备份改用锁页的 cudaHostAlloc，降到 4,887 MiB；第二步对每个 worker 做 CUDA 进程 checkpoint，把剩余 GPU 状态搬到 host RAM 并放回相同虚拟地址，先前 capture 的 CUDA graphs 因此继续可用，降到 3 MiB；第三步用 pinned staging、NUMA 绑定与 uvm_disable_sam_migration=1 消除反复出现的 128 MiB UVM 残留；第四步与 NVIDIA 一起用 NCCL 的 ncclCommSuspend 和 driver r620 的 IMEX/FABRIC 修复，把能力扩到 DP+EP、RoCE、MNNVL 与 custom all-reduce。checkpoint 唤醒首次约 17.1 秒、之后 2 至 7 秒，远快于 restart 的 135 至 175 秒权重加载加 79 至 118 秒 CUDA graph 重捕获，gsm8k 准确率睡前后一致。",
+    takeaway: "最值得带走的不是 3 MiB 这个极限数字，而是收益拐点：当 vLLM 占用从 16.3 GiB 降到 12.6 GiB 时，trainer 的 micro-batch 就能从 1 提到 2、吞吐涨约 6% 至 7%，再往下压到 3 MiB 收益不到 1%——共置训练与推理时，先算出「够用」的那条线，再决定要不要为最后几 GiB 付出工程复杂度。同时要看清 checkpoint 的账：它要求释放并重建指向其他进程、GPU 或 NIC 的 links，与 custom all-reduce、NVLS、跨节点 symmetric memory 天然冲突，关闭 custom all-reduce 会让 TP4 decode 单 token 慢约 41%；目前 main 分支只跑单机 TP 且不含专家并行。把这类能力纳入平台前，先评估你的并行拓扑、驱动版本与首唤醒延迟是否付得起。"
+  },
+  {
+    date: "2026-12-15",
+    title: "NemesIIS（CVE-2026-142748）：一个特制 HTTP 请求打穿默认配置的 IIS，9.8 分的逻辑漏洞由 OpenAI Codex 找出来",
+    source: "微软 MSRC 12 月补丁日公告与 CVE-2026-142748（2026-12-08），OpenAI 与 Searchlight Cyber 联合披露（研究员 Adam Kues 借助 Codex 与 Daybreak 模型发现），CNVD/CNCERT 安全公告 CNTA-2026-0009（12-09），CISA KEV 收录（12-11）",
+    tag: "安全",
+    summary: "微软 12 月补丁日修复 CVE-2026-142748（代号 NemesIIS，CVSS 3.1 9.8、Critical）：它不是缓冲区溢出之类的内存破坏，而是 ASP.NET 运行时编译管线里的纯逻辑缺陷（CWE-94 代码注入）——管线对 HTTP 请求 URL 路径的规范化与转义不足，攻击者只需发送含编码引号、全角标点、行分隔符等特殊字符的特制路径，就能突破动态生成源码的编译器指令边界，让可控内容被当作代码编译执行，拿到 Web 应用进程 w3wp.exe 的权限；默认配置下单个请求即可触发，利用门槛极低，PoC 已公开。影响面是所有跑传统 ASP.NET（.NET Framework）的 IIS（覆盖 Windows Server 2012 至 2025 多个版本），并波及共用这条管线的 WSUS、AD FS、Exchange、SharePoint 等，而 .NET Core、.NET 5+ 与 ASP.NET Core 不受影响。该漏洞 12-02 由研究员 Adam Kues 借助 OpenAI 的 Codex 与 Daybreak 模型发现并上报，12-08 随补丁日修复，六天完成闭环；OpenAI 同时用 Codex 在自有环境设计并测试临时缓解措施、把方案分享给 Cloudflare 与 Akamai，CISA 随后将其列入已知被利用漏洞（KEV）目录。",
+    takeaway: "两件事值得架构负责人立刻做：一是在资产清单里精确区分「传统 ASP.NET/.NET Framework」与「.NET Core/5+」——前者默认配置即中招，后者完全免疫，这条界线直接决定补丁优先级与暴露面判断，别再用一句「我们是 .NET 栈」含混过去；把对外 IIS 与 Exchange OWA、WSUS、AD FS 排在修补最前面，并用 WAF 与路径规范化规则做临时收敛。二是正视「AI 找洞」已成常态：一个 9.8 分的逻辑漏洞由 Codex 在六天内从发现走到修复，说明靠人工审计守住遗产系统的时代正在结束——要么把 AI 辅助安全测试纳入自己的发布前门禁，要么假设对手也在用同样的工具，尽早规划 .NET Framework 遗产系统的收敛与下线。"
+  },
+  {
     date: "2026-12-14",
     title: "Cloudflare 开源自研推理引擎 Infire 并宣布不再用于新模型部署：用一年学会一个引擎，再把团队退回 SGLang 与 vLLM",
     source: "Cloudflare 官方博客《Open-sourcing Infire: Lessons from building an inference engine in Rust》（Sven Sauleau，2026-12-11），GitHub cloudflareresearch/infire（Apache-2.0）",
@@ -375,6 +391,7 @@ window.DAILY_INTEL = [
 
 /* 每日聚焦主题库：前端按日期轮换，无需网络 */
 window.DAILY_FOCUS = [
+  { theme: "极限数字与真正的拐点", question: "看到「显存降到 3 MiB」「性能提升 10 倍」这类极限数字时，你追的是把指标压到理论下限，还是先找出真正改变业务结果的那个拐点——vLLM 的实验里 micro-batch 从 1 到 2、吞吐涨 7% 发生在 12.6 GiB，而压到 3 MiB 几乎不再有收益，为最后那段数字付出的 checkpoint、通信重建与首唤醒延迟，你的系统付得起吗？而在另一端，当 9.8 分的 RCE 由 AI 在六天内从发现走到修复，你的资产清单能不能分清默认配置即中招的遗产框架与天然免疫的新栈——别再用一句「我们是 .NET 栈」把暴露面含混过去。" },
   { theme: "自研的边界与依赖的信任", question: "你的团队有没有一个「自己写才放心」的基础组件——推理引擎、代理层、序列化库？你算过让它在半年一换的模型与硬件迭代中始终跟上，需要付出多少人力，到头来是不是只在追平开源社区？Cloudflare 用一年学会 Infire 后主动退回 SGLang/vLLM，你的自研止损线画在哪里。而在另一端，你关键路径上最信任的那个基础库，如果维护者 103 天不回应漏洞、照发新版本，签名合法的普通 JWT 被读成管理员——你手里有没有可切换的替代方案和一支能兜底的分支，还是直到出事才发现它只有一个维护者？" },
   { theme: "隔离粒度与遥测信任", question: "当每个 Agent 会话都要一个独立工作区时，你的方案是给一个巨型仓库继续加并发锁，还是把状态切成「一个实体一个自带存储的单线程单元」让冲突在边界内自然串行——为了内存上限而选择的实现语言，是不是其实该先问整条路径有没有做到真流式化？而在另一端，你的遥测在被采样、联邦和查询之前验证过来源与内容吗：AI 运维 Agent 读到的指标，究竟是事实，还是上游可以合法伪造并喂给它的指令——mTLS 证明的是谁发的，不是发的是不是真的。" },
   { theme: "持久化的成本拆分与工具面预算", question: "为了实现跨可用区零数据丢失，你付的是三台完整数据库实例的钱，还是已经把「把日志落盘」与「随时能接管」拆成两种不同权重的角色分别定价？当唯一确认方只剩一个轻量组件时，单确认模式下的 fsync 策略、运维冻结与故障转移的 LSN 对齐，你逐一核对过吗——别只盯着 RPO=0 这一行宣传。而在另一端，你给 Agent 暴露的是一份一次性塞满上下文的工具清单，还是可搜索、可看 schema、可 dry-run 的渐进式接口？当工具面从几十个操作涨到几千个，光是把定义注入上下文要花多少 token、搜索词会不会进了遥测、一次错误的写调用会不会覆盖整段规则集，这些是不是在你接入第一天就被当成了硬约束，而不是事后才发现的事故？" },
@@ -403,6 +420,5 @@ window.DAILY_FOCUS = [
   { theme: "技术债", question: "团队当前最该还的一笔技术债是什么？它的业务影响是什么？" },
   { theme: "可观测性", question: "出故障时，你能在 5 分钟内定位到问题吗？缺什么数据？" },
   { theme: "安全", question: "如果某个服务被攻破，攻击者的横向移动空间有多大？" },
-  { theme: "成本", question: "云账单里增长最快的是哪项？架构上有没有优化空间？" },
-  { theme: "团队协作", question: "团队的沟通结构，和你想设计的系统结构一致吗？" }
+  { theme: "成本", question: "云账单里增长最快的是哪项？架构上有没有优化空间？" }
 ];
